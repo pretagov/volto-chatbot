@@ -11,7 +11,6 @@
 // render them with, so they are dropped rather than guessed at.
 const IGNORED = new Set([
   'section_end',
-  'chat_heartbeat',
   'reasoning_start',
   'reasoning_done',
   'top_level_branching',
@@ -62,6 +61,11 @@ export function translatePacket(packet) {
   if (!obj || typeof obj !== 'object' || !obj.type) return [];
 
   switch (obj.type) {
+    // The server is still working. An empty packet renders nothing but resets
+    // the chat's no-response timeout, which a slow first token otherwise hits.
+    case 'chat_heartbeat':
+      return [{}];
+
     case 'message_delta':
       return obj.content ? [{ answer_piece: obj.content }] : [];
 

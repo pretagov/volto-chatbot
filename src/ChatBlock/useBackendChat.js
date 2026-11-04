@@ -489,6 +489,12 @@ class SubmitHandler {
     }
 
 
+    // The stream ended, or timed out, before any packet built a message.
+    if (!newCompleteMessageDetail.messageMap) {
+      this.setError("No answer was received from the chat. Please try again.");
+      return;
+    }
+
     if (
       newCompleteMessageDetail.messageMap &&
       this.enableQgen &&

@@ -256,6 +256,40 @@ describe('the widget, end to end', () => {
     });
   }, 40000);
 
+  it('shows the answer that follows heartbeats', async () => {
+    // Heartbeats keep the chat alive while the model works; they must not
+    // render anything or disturb the answer that follows.
+    const heartbeat = { placement: {}, obj: { type: 'chat_heartbeat' } };
+    streamPackets = [
+      heartbeat,
+      heartbeat,
+      { placement: {}, obj: { type: 'message_start', final_documents: [] } },
+      heartbeat,
+      { placement: {}, obj: { type: 'message_delta', content: 'Pay online.' } },
+      { placement: {}, obj: { type: 'stop' } },
+    ];
+    renderWidget();
+    await ask('How do I pay?');
+
+    await waitFor(() => expect(screen.getByText('Pay online.')).toBeTruthy(), {
+      timeout: 15000,
+    });
+  }, 20000);
+
+  it('says no answer arrived when the stream ends without one', async () => {
+    // A stream that ended with no answer packets crashed the panel with
+    // "Cannot read properties of undefined (reading 'values')".
+    streamPackets = [];
+    renderWidget();
+    await ask('How do I pay?');
+
+    await waitFor(
+      () => expect(screen.getByText(/no answer was received/i)).toBeTruthy(),
+      { timeout: 15000 },
+    );
+    expect(screen.queryByText(/cannot read properties/i)).toBeNull();
+  }, 20000);
+
   it('keeps a space that arrives as a delta of its own', async () => {
     // Onyx 5.1 splits the stream at arbitrary points, so a space between two
     // words can be the whole of a delta. Dropping it ran the words together.

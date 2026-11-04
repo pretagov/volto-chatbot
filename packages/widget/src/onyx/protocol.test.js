@@ -4,6 +4,14 @@ import { translatePacket, translateRequest, createTranslateStream } from './prot
 const wrap = (obj) => ({ placement: { turn_index: 0 }, obj });
 
 describe('translatePacket', () => {
+  it('turns a heartbeat into a keep-alive, so a slow answer is not timed out', () => {
+    // The server sends heartbeats while the model is still working. Dropped,
+    // a slow first token left the widget with no packets, and its own 120s
+    // timeout ended the turn although the answer was coming.
+    const out = translatePacket({ placement: {}, obj: { type: 'chat_heartbeat' } });
+    expect(out).toEqual([{}]);
+  });
+
   it('turns a message delta into the answer_piece the components parse', () => {
     expect(translatePacket(wrap({ type: 'message_delta', content: 'Hello' }))).toEqual([
       { answer_piece: 'Hello' },
