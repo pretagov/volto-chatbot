@@ -1,5 +1,6 @@
 import { resolveOnyxPath, pathOf, PROXY_PREFIX } from '../onyx/paths.js';
 import { translateRequest, createTranslateStream } from '../onyx/protocol.js';
+import { PERSONA_SEARCH_TOOL } from './embedConfig.js';
 
 // Points the reused components at Onyx and reshapes the traffic on the way.
 //
@@ -35,6 +36,25 @@ function reshapeBody(init, target) {
   return JSON.stringify(translateRequest(parsed, target));
 }
 
+// Onyx's in-code tool classes, in order of preference. The table tool runs the
+// same retrieval as plain search and adds the tables, so a persona that has it
+// gets it.
+const SEARCH_TOOL_CLASSES = ['TableQueryTool', 'SearchTool'];
+
+async function fetchPersonaSearchToolId(fetchFn, onyxBaseUrl, personaId) {
+  const response = await fetchFn(`${onyxBaseUrl}/api/persona?persona_ids=${personaId}`);
+  if (!response.ok) {
+    throw new Error(`could not read persona ${personaId}: ${response.status}`);
+  }
+  const [persona] = await response.json();
+  if (!persona) throw new Error(`persona ${personaId} is not available to this chat`);
+  for (const toolClass of SEARCH_TOOL_CLASSES) {
+    const tool = persona.tools.find((t) => t.in_code_tool_id === toolClass);
+    if (tool) return tool.id;
+  }
+  throw new Error(`persona ${personaId} has no search tool to force`);
+}
+
 export function installFetchWrapper({ onyxBaseUrl, personaId, forcedToolId }) {
   if (!onyxBaseUrl) throw new Error('installFetchWrapper needs an onyxBaseUrl');
 
@@ -42,6 +62,20 @@ export function installFetchWrapper({ onyxBaseUrl, personaId, forcedToolId }) {
   // and a bound copy to call with, since fetch must be invoked on globalThis.
   const rawFetch = globalThis.fetch;
   const originalFetch = rawFetch.bind(globalThis);
+
+  // Resolved on the first chat turn and kept; a failed lookup is retried on
+  // the next turn rather than cached.
+  let personaSearchTool = null;
+  function resolveForcedToolId() {
+    if (forcedToolId !== PERSONA_SEARCH_TOOL) return Promise.resolve(forcedToolId);
+    if (!personaSearchTool) {
+      personaSearchTool = fetchPersonaSearchToolId(originalFetch, onyxBaseUrl, personaId);
+      personaSearchTool.catch(() => {
+        personaSearchTool = null;
+      });
+    }
+    return personaSearchTool;
+  }
 
   globalThis.fetch = async function wrappedFetch(input, init) {
     if (!isOnyxRequest(input)) return originalFetch(input, init);
@@ -67,7 +101,7 @@ export function installFetchWrapper({ onyxBaseUrl, personaId, forcedToolId }) {
     if (needsTranslation(target) && forcedToolId != null) {
       body = JSON.stringify({
         ...JSON.parse(body || '{}'),
-        forced_tool_id: Number(forcedToolId),
+        forced_tool_id: Number(await resolveForcedToolId()),
       });
     }
 

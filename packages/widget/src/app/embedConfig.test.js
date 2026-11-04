@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { readEmbedConfig } from './embedConfig.js';
+import { PERSONA_SEARCH_TOOL, readEmbedConfig } from './embedConfig.js';
 import { DEFAULTS } from './defaults.js';
 
 const base = '?onyx=https://onyx.example&persona=12';
@@ -116,10 +116,11 @@ describe('persona, supplied by the embed rather than fetched', () => {
 });
 
 describe('forcing retrieval', () => {
-  it('forces the search tool by default', () => {
+  it("forces the persona's own search tool by default", () => {
     // Left to itself the assistant answers from the model with no sources,
     // which looks like a working demo and is the opposite of a grounded one.
-    expect(readEmbedConfig(base).forcedToolId).toBe('1');
+    // Which search tool is the persona's choice, resolved when chatting.
+    expect(readEmbedConfig(base).forcedToolId).toBe(PERSONA_SEARCH_TOOL);
   });
 
   it('lets the embed name a different tool', () => {

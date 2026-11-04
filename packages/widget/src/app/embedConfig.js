@@ -15,8 +15,9 @@ const SEARCH_TOOL = 'tool';
 // Set by the loader when a host page's own trigger opened the chat, so the panel
 // renders directly instead of showing a bubble the visitor must click again.
 const START_OPEN = 'open';
-// Onyx's internal_search. Forced unless the embed opts out.
-const DEFAULT_SEARCH_TOOL_ID = '1';
+// Forced unless the embed opts out: the persona's own search tool, resolved
+// from its tools when chatting (see fetchWrapper).
+export const PERSONA_SEARCH_TOOL = 'persona';
 const OPT_OUT = new Set(['', 'none', 'off', '0', 'false']);
 // Presentation, but consumed as a persona rather than as loose settings.
 const ASSISTANT_NAME = 'assistantName';
@@ -75,13 +76,13 @@ export function readEmbedConfig(search = globalThis.location?.search ?? '') {
   // still looks like a working demo and is the opposite of a grounded one. So
   // searching is the default here and has to be turned off deliberately.
   //
-  // Onyx's internal_search is tool 1 on every deployment we run. Override with
-  // data-tool if that ever differs, or data-tool="none" to let the assistant
+  // The persona names its tools, so by default its own search tool is forced.
+  // data-tool names a tool id instead, or data-tool="none" lets the assistant
   // decide.
   const requestedTool = params.get(SEARCH_TOOL);
   const forcedToolId =
     requestedTool === null
-      ? DEFAULT_SEARCH_TOOL_ID
+      ? PERSONA_SEARCH_TOOL
       : OPT_OUT.has(requestedTool)
         ? null
         : requestedTool;
