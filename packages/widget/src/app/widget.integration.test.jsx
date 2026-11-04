@@ -221,6 +221,61 @@ describe('the widget, end to end', () => {
       { timeout: 15000 },
     );
   }, 20000);
+
+  it('says it is waking up until the health check passes', async () => {
+    // A cold server takes many seconds to answer. Without a word on screen
+    // the panel looks broken for that whole time.
+    let healthy;
+    const healthPassed = new Promise((resolve) => {
+      healthy = resolve;
+    });
+    const stubbedOnyx = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (url, init) => {
+      if (String(url).includes('/health')) {
+        await healthPassed;
+      }
+      return stubbedOnyx(url, init);
+    });
+    uninstall();
+    uninstall = installFetchWrapper({
+      onyxBaseUrl: config.onyxBaseUrl,
+      personaId: config.personaId,
+      forcedToolId: config.forcedToolId,
+    });
+
+    renderWidget();
+    fireEvent.focus(await findInput());
+
+    await waitFor(() => expect(screen.getByText(/waking up/i)).toBeTruthy(), {
+      timeout: 15000,
+    });
+
+    healthy();
+    await waitFor(() => expect(screen.queryByText(/waking up/i)).toBeNull(), {
+      timeout: 15000,
+    });
+  }, 40000);
+
+  it('keeps a space that arrives as a delta of its own', async () => {
+    // Onyx 5.1 splits the stream at arbitrary points, so a space between two
+    // words can be the whole of a delta. Dropping it ran the words together.
+    streamPackets = [
+      { placement: {}, obj: { type: 'message_start', final_documents: [] } },
+      { placement: {}, obj: { type: 'message_delta', content: 'Pay' } },
+      { placement: {}, obj: { type: 'message_delta', content: ' ' } },
+      { placement: {}, obj: { type: 'message_delta', content: 'online.' } },
+      { placement: {}, obj: { type: 'stop' } },
+    ];
+    renderWidget();
+    await ask('How do I pay?');
+
+    await waitFor(
+      () => {
+        expect(screen.getByText('Pay online.')).toBeTruthy();
+      },
+      { timeout: 15000 },
+    );
+  }, 20000);
 });
 
 describe('reaching every document behind an answer', () => {

@@ -27,7 +27,8 @@ describe('injectLazyLibs', () => {
     expect(
       await screen.findByText('prism:true gfm:true', {}, { timeout: 10000 }),
     ).toBeTruthy();
-  });
+    // The test limit must exceed the 10s wait, or the default 5s cuts it off.
+  }, 20000);
 
   it('renders the component once the libraries resolve', async () => {
     // Previously this asserted the opposite - that it rendered BEFORE they

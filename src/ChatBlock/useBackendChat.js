@@ -376,16 +376,20 @@ class SubmitHandler {
               const thinkingRegex = /<think(?:ing)?>([\s\S]*?)<\/think(?:ing)?>/gi;
               let piece = packet.answer_piece;
               let match;
+              let hadThinking = false;
 
               while ((match = thinkingRegex.exec(packet.answer_piece)) !== null) {
                 console.log('[AGENT THINKING] thinking tag:', match[1].trim());
                 agentThinking.push(match[1].trim());
                 // Remove the thinking tags from the answer piece
                 piece = piece.replace(match[0], '');
+                hadThinking = true;
               }
 
-              // Add the remaining content (without thinking tags) to the answer
-              if (piece.trim()) {
+              // A piece can be a lone space between two words, so keep
+              // whitespace. Only the residue of a removed thinking tag is
+              // dropped.
+              if (!hadThinking || piece.trim()) {
                 answer += piece;
               }
             }

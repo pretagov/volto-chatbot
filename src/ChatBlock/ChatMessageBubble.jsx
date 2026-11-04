@@ -143,7 +143,7 @@ AgentThinking.propTypes = {
 };
 
 function getStatusText(agentStep, documentCount, isWaking) {
-  if (isWaking) return "Warming up...";
+  if (isWaking) return "Waking up...";
   if (agentStep) return agentStep;
   if (documentCount > 0) return `Generating response from ${documentCount} documents...`;
   // "Thinking..." until we get the query from the response
@@ -510,7 +510,7 @@ export function ChatMessageBubble(props) {
           {!isUser && isMostRecent && isLoading && (() => {
             const searchQuery = message.query || message.toolCalls?.[0]?.tool_args?.query;
             const statusText = isWaking
-              ? 'Warming up...'
+              ? 'Waking up...'
               : latestAgentStep
                 ? latestAgentStep
                 : documentCount > 0

@@ -218,6 +218,10 @@ function ChatWindow({
             >
               {error}
             </p>
+          ) : isWaking ? (
+            <p className="chat-wake-status" role="status">
+              Waking up the assistant…
+            </p>
           ) : null}
           <div className="textarea-wrapper">
             <AutoResizeTextarea
