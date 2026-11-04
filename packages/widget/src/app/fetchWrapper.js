@@ -55,7 +55,45 @@ async function fetchPersonaSearchToolId(fetchFn, onyxBaseUrl, personaId) {
   throw new Error(`persona ${personaId} has no search tool to force`);
 }
 
-export function installFetchWrapper({ onyxBaseUrl, personaId, forcedToolId }) {
+// Every service behind the chat suspends when idle. A cold API boot or a
+// resuming database can outlast one wake request, which the proxy in front of
+// Onyx then fails with a 5xx, so the wake is retried before the widget gives up.
+// Each attempt gets its own timeout, a little over the proxy's 60s, instead of
+// the caller's single-request signal, which a cold boot would use up before the
+// retry that succeeds.
+const WAKE_ATTEMPTS = 3;
+const WAKE_ATTEMPT_TIMEOUT_MS = 65000;
+
+function isWake(target) {
+  return target.includes('/health') && target.includes('wake=true');
+}
+
+async function fetchWakeWithRetry(fetchFn, url, init, retryDelayMs) {
+  let response;
+  for (let attempt = 1; attempt <= WAKE_ATTEMPTS; attempt += 1) {
+    const last = attempt === WAKE_ATTEMPTS;
+    try {
+      response = await fetchFn(url, {
+        ...init,
+        signal: AbortSignal.timeout(WAKE_ATTEMPT_TIMEOUT_MS),
+      });
+    } catch (err) {
+      // A timeout or a dropped connection while a machine boots.
+      if (last || !['TimeoutError', 'TypeError'].includes(err.name)) throw err;
+      response = null;
+    }
+    if (response && response.status < 500) return response;
+    if (!last) await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+  }
+  return response;
+}
+
+export function installFetchWrapper({
+  onyxBaseUrl,
+  personaId,
+  forcedToolId,
+  wakeRetryDelayMs = 2000,
+}) {
   if (!onyxBaseUrl) throw new Error('installFetchWrapper needs an onyxBaseUrl');
 
   // Keep both: the raw reference so uninstall restores exactly what was there,
@@ -103,6 +141,15 @@ export function installFetchWrapper({ onyxBaseUrl, personaId, forcedToolId }) {
         ...JSON.parse(body || '{}'),
         forced_tool_id: Number(await resolveForcedToolId()),
       });
+    }
+
+    if (isWake(target)) {
+      return fetchWakeWithRetry(
+        originalFetch,
+        `${onyxBaseUrl}${target}`,
+        { ...init, body },
+        wakeRetryDelayMs,
+      );
     }
 
     const response = await originalFetch(`${onyxBaseUrl}${target}`, { ...init, body });

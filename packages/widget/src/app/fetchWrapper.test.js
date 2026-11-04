@@ -238,3 +238,56 @@ describe("forcing the persona's own search tool", () => {
     await expect(send()).rejects.toThrow(/no search tool/);
   });
 });
+
+describe('waking a suspended server', () => {
+  // Every service behind the chat suspends when idle. A cold API boot or a
+  // resuming database can outlast one wake request, which the proxy in front
+  // of Onyx then fails with a 5xx; the widget used to give up on the first.
+  function installWithResponses(statuses) {
+    const calls = [];
+    globalThis.fetch = vi.fn(async (url) => {
+      calls.push(url);
+      return new Response('{}', { status: statuses[Math.min(calls.length, statuses.length) - 1] });
+    });
+    uninstall = installFetchWrapper({ onyxBaseUrl: ONYX, wakeRetryDelayMs: 0 });
+    return calls;
+  }
+
+  it('retries the wake until the server answers', async () => {
+    const calls = installWithResponses([503, 500, 200]);
+    const response = await fetch('/_da/health?wake=true');
+    expect(response.status).toBe(200);
+    expect(calls).toHaveLength(3);
+  });
+
+  it('gives up after three attempts and returns the last answer', async () => {
+    const calls = installWithResponses([503, 503, 503, 503]);
+    const response = await fetch('/_da/health?wake=true');
+    expect(response.status).toBe(503);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("is not cut short by the caller's one-request timeout", async () => {
+    // The chat gives the wake a single 60s timeout - one request's worth. A
+    // cold boot uses all of it before the retry that would succeed.
+    const calls = [];
+    globalThis.fetch = vi.fn(async (url, init) => {
+      calls.push(url);
+      if (init?.signal?.aborted) throw new DOMException('timed out', 'TimeoutError');
+      return new Response('{}', { status: calls.length < 2 ? 503 : 200 });
+    });
+    uninstall = installFetchWrapper({ onyxBaseUrl: ONYX, wakeRetryDelayMs: 0 });
+    const expired = new AbortController();
+    expired.abort();
+
+    const response = await fetch('/_da/health?wake=true', { signal: expired.signal });
+
+    expect(response.status).toBe(200);
+  });
+
+  it('does not retry other requests', async () => {
+    const calls = installWithResponses([503, 200]);
+    await fetch('/_da/chat/create-chat-session', { method: 'POST', body: '{}' });
+    expect(calls).toHaveLength(1);
+  });
+});
