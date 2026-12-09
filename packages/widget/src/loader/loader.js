@@ -9,9 +9,6 @@
 //             data-onyx="https://onyx.example" data-persona="12"
 //             data-assistant-name="B&NES"></script>
 //
-//   Retrieval is forced by default, so answers come from the persona's
-//   documents rather than the model. data-tool names a different tool id;
-//   data-tool="none" hands the choice back to the assistant.
 //     <button onclick="PretagovChat.open()">Ask a question</button>
 //
 //   Each trigger may configure its own chat. Anything the widget accepts can

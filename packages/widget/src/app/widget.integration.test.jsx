@@ -23,7 +23,6 @@ const config = {
   ...DEFAULTS,
   onyxBaseUrl: ONYX,
   personaId: '12',
-  forcedToolId: '1',
   startOpen: true,
 };
 
@@ -76,7 +75,6 @@ beforeEach(() => {
   uninstall = installFetchWrapper({
     onyxBaseUrl: config.onyxBaseUrl,
     personaId: config.personaId,
-    forcedToolId: config.forcedToolId,
   });
 });
 
@@ -195,7 +193,7 @@ describe('the widget, end to end', () => {
     );
   }, 20000);
 
-  it('forces the search tool on the turn, so the answer is grounded', async () => {
+  it('sends no tool field on the turn, which Onyx would reject', async () => {
     renderWidget();
     await ask('hello');
 
@@ -203,7 +201,7 @@ describe('the widget, end to end', () => {
       () => {
         const turn = requests.find((r) => r.url.includes('send-chat-message'));
         expect(turn).toBeTruthy();
-        expect(JSON.parse(turn.body).forced_tool_id).toBe(1);
+        expect(JSON.parse(turn.body).forced_tool_id).toBeUndefined();
       },
       { timeout: 15000 },
     );
@@ -240,7 +238,6 @@ describe('the widget, end to end', () => {
     uninstall = installFetchWrapper({
       onyxBaseUrl: config.onyxBaseUrl,
       personaId: config.personaId,
-      forcedToolId: config.forcedToolId,
     });
 
     renderWidget();

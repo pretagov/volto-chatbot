@@ -11,14 +11,12 @@ import { DEFAULTS } from './defaults.js';
 // where it lives.
 const ONYX_URL = 'onyx';
 const PERSONA = 'persona';
-const SEARCH_TOOL = 'tool';
+// Removed: forcing a tool. Onyx 5.2 rejects it, so the persona's instructions
+// decide whether to search. Older embeds may still send it.
+const REMOVED_TOOL = 'tool';
 // Set by the loader when a host page's own trigger opened the chat, so the panel
 // renders directly instead of showing a bubble the visitor must click again.
 const START_OPEN = 'open';
-// Forced unless the embed opts out: the persona's own search tool, resolved
-// from its tools when chatting (see fetchWrapper).
-export const PERSONA_SEARCH_TOOL = 'persona';
-const OPT_OUT = new Set(['', 'none', 'off', '0', 'false']);
 // Presentation, but consumed as a persona rather than as loose settings.
 const ASSISTANT_NAME = 'assistantName';
 const ASSISTANT_DESCRIPTION = 'assistantDescription';
@@ -42,7 +40,11 @@ export function readEmbedConfig(search = globalThis.location?.search ?? '') {
 
   const presentation = {};
   for (const key of new Set(params.keys())) {
-    if (key === ONYX_URL || key === PERSONA || key === SEARCH_TOOL || key === START_OPEN) continue;
+    if (key === ONYX_URL || key === PERSONA || key === START_OPEN) continue;
+    if (key === REMOVED_TOOL) {
+      console.warn('data-tool is no longer supported and is ignored');
+      continue;
+    }
     if (key === ASSISTANT_NAME || key === ASSISTANT_DESCRIPTION) continue;
     const fallback = DEFAULTS[key];
     // Typed off the default rather than guessed, so "false" and "0" mean what
@@ -71,22 +73,6 @@ export function readEmbedConfig(search = globalThis.location?.search ?? '') {
     starter_messages: starterPrompts,
   };
 
-  // Retrieval is the assistant's choice under upgraded Onyx, and left to itself
-  // it answers plenty of questions from the model alone with no sources - which
-  // still looks like a working demo and is the opposite of a grounded one. So
-  // searching is the default here and has to be turned off deliberately.
-  //
-  // The persona names its tools, so by default its own search tool is forced.
-  // data-tool names a tool id instead, or data-tool="none" lets the assistant
-  // decide.
-  const requestedTool = params.get(SEARCH_TOOL);
-  const forcedToolId =
-    requestedTool === null
-      ? PERSONA_SEARCH_TOOL
-      : OPT_OUT.has(requestedTool)
-        ? null
-        : requestedTool;
-
   return {
     ...DEFAULTS,
     ...presentation,
@@ -94,7 +80,6 @@ export function readEmbedConfig(search = globalThis.location?.search ?? '') {
     persona,
     onyxBaseUrl,
     personaId,
-    forcedToolId,
     startOpen: params.get(START_OPEN) === '1',
   };
 }

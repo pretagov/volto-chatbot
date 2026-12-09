@@ -146,12 +146,6 @@ describe('buildWidgetUrl', () => {
     const url = new URL(document.querySelector('iframe').src);
     expect(url.searchParams.get('position')).toBeNull();
   });
-
-  it('carries a forced search tool through', () => {
-    boot(addScriptTag({ 'data-tool': '1' }));
-    const url = new URL(document.querySelector('iframe').src);
-    expect(url.searchParams.get('tool')).toBe('1');
-  });
 });
 
 describe('serving from a subdirectory', () => {

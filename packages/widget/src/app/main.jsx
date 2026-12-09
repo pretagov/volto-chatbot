@@ -22,7 +22,6 @@ const config = readEmbedConfig();
 installFetchWrapper({
   onyxBaseUrl: config.onyxBaseUrl,
   personaId: config.personaId,
-  forcedToolId: config.forcedToolId,
 });
 installStorageGuard();
 

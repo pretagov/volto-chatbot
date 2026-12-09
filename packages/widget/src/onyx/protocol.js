@@ -158,13 +158,14 @@ export function translateRequest(body, onyxPath = '') {
   //     which would sidestep the pinning applied at create-chat-session.
   //
   // See protocol.test.js: both are covered by tests that fail if either is added here.
+  //
+  // Nor forced_tool_id or allowed_tool_ids: Onyx 5.2 rejects the first with a 422
+  // and 6.0 rejects both. Whether to search is the persona's instructions.
   for (const key of [
     'chat_session_id',
     'parent_message_id',
     'file_descriptors',
     'llm_override',
-    'allowed_tool_ids',
-    'forced_tool_id',
     'deep_research',
   ]) {
     if (source[key] !== undefined) request[key] = source[key];

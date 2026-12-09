@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { PERSONA_SEARCH_TOOL, readEmbedConfig } from './embedConfig.js';
+import { readEmbedConfig } from './embedConfig.js';
 import { DEFAULTS } from './defaults.js';
 
 const base = '?onyx=https://onyx.example&persona=12';
@@ -38,10 +38,6 @@ describe('readEmbedConfig', () => {
       { name: 'One', message: 'One' },
       { name: 'Two', message: 'Two' },
     ]);
-  });
-
-  it('carries the forced search tool through', () => {
-    expect(readEmbedConfig(`${base}&tool=1`).forcedToolId).toBe('1');
   });
 
   it('refuses an embed with no persona', () => {
@@ -115,21 +111,14 @@ describe('persona, supplied by the embed rather than fetched', () => {
   });
 });
 
-describe('forcing retrieval', () => {
-  it("forces the persona's own search tool by default", () => {
-    // Left to itself the assistant answers from the model with no sources,
-    // which looks like a working demo and is the opposite of a grounded one.
-    // Which search tool is the persona's choice, resolved when chatting.
-    expect(readEmbedConfig(base).forcedToolId).toBe(PERSONA_SEARCH_TOOL);
-  });
-
-  it('lets the embed name a different tool', () => {
-    expect(readEmbedConfig(`${base}&tool=7`).forcedToolId).toBe('7');
-  });
-
-  it('lets the embed opt out deliberately', () => {
-    for (const value of ['none', 'off', '0', '']) {
-      expect(readEmbedConfig(`${base}&tool=${value}`).forcedToolId).toBeNull();
-    }
+describe('the removed tool parameter', () => {
+  it('is ignored with a warning, so an older embed still loads', () => {
+    // Onyx 5.2 rejects a forced tool, so a forwarded one broke every turn.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const config = readEmbedConfig(`${base}&tool=1`);
+    expect(config.tool).toBeUndefined();
+    expect(config.forcedToolId).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/data-tool/));
+    warn.mockRestore();
   });
 });

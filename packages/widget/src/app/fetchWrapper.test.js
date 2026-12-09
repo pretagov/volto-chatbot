@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { installFetchWrapper } from './fetchWrapper.js';
-import { PERSONA_SEARCH_TOOL } from './embedConfig.js';
 
 const ONYX = 'https://onyx.example';
 
@@ -97,16 +96,28 @@ describe('installFetchWrapper', () => {
     expect(JSON.parse(calls[0].init.body).persona_id).toBe(12);
   });
 
-  it('forces the search tool on a chat turn, so retrieval actually happens', async () => {
-    const calls = install({ forcedToolId: '1' });
-    await fetch('/_da/chat/send-message', { method: 'POST', body: '{"message":"hi"}' });
-    expect(JSON.parse(calls[0].init.body).forced_tool_id).toBe(1);
+  it('sends no tool field, which Onyx 5.2 and later reject with a 422', async () => {
+    // Onyx removed forced_tool_id and allowed_tool_ids from SendMessageRequest;
+    // either one fails the whole turn. Searching is the persona's instructions.
+    const calls = install();
+    await fetch('/_da/chat/send-message', {
+      method: 'POST',
+      body: JSON.stringify({ message: 'hi', forced_tool_id: 1, allowed_tool_ids: [1] }),
+    });
+    const body = JSON.parse(calls[0].init.body);
+    expect(body.forced_tool_id).toBeUndefined();
+    expect(body.allowed_tool_ids).toBeUndefined();
   });
 
-  it('does not force a tool when none is configured', async () => {
-    const calls = install();
-    await fetch('/_da/chat/send-message', { method: 'POST', body: '{"message":"hi"}' });
-    expect(JSON.parse(calls[0].init.body).forced_tool_id).toBeUndefined();
+  it('passes an error response through untranslated, so its detail reaches the widget', async () => {
+    // The translator drops anything that is not a stream packet, which turned
+    // Onyx's 422 validation detail into an empty body.
+    const detail = { detail: [{ msg: 'Value error, forced_tool_id is no longer supported' }] };
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(detail), { status: 422 }));
+    uninstall = installFetchWrapper({ onyxBaseUrl: ONYX });
+    const response = await fetch('/_da/chat/send-message', { method: 'POST', body: '{"message":"hi"}' });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual(detail);
   });
 
   it('reshapes the message body onto the new request model', async () => {
@@ -181,61 +192,6 @@ describe('installFetchWrapper', () => {
 
   it('refuses to install without an Onyx base url', () => {
     expect(() => installFetchWrapper({})).toThrow(/onyxBaseUrl/);
-  });
-});
-
-describe("forcing the persona's own search tool", () => {
-  // The embed names the persona and the persona names its tools. A persona
-  // with tables has the table tool, which also runs ordinary retrieval;
-  // forcing plain search there would skip the tables on every question.
-  function installWithPersona(tools) {
-    const calls = [];
-    globalThis.fetch = vi.fn(async (url, init) => {
-      calls.push({ url, init });
-      if (String(url).includes('/api/persona?')) {
-        return new Response(JSON.stringify([{ id: 12, tools }]), { status: 200 });
-      }
-      return new Response('{}', { status: 200 });
-    });
-    uninstall = installFetchWrapper({
-      onyxBaseUrl: ONYX,
-      personaId: '12',
-      forcedToolId: PERSONA_SEARCH_TOOL,
-    });
-    return calls;
-  }
-
-  const send = () =>
-    fetch('/_da/chat/send-message', { method: 'POST', body: '{"message":"hi"}' });
-  const forced = (calls) =>
-    JSON.parse(calls.find((c) => c.url.includes('send-chat-message')).init.body)
-      .forced_tool_id;
-
-  it('forces the table tool when the persona has one', async () => {
-    const calls = installWithPersona([
-      { id: 1, in_code_tool_id: 'SearchTool' },
-      { id: 22, in_code_tool_id: 'TableQueryTool' },
-    ]);
-    await send();
-    expect(forced(calls)).toBe(22);
-  });
-
-  it('forces plain search when the persona has no table tool', async () => {
-    const calls = installWithPersona([{ id: 1, in_code_tool_id: 'SearchTool' }]);
-    await send();
-    expect(forced(calls)).toBe(1);
-  });
-
-  it('asks Onyx for the persona once, not on every turn', async () => {
-    const calls = installWithPersona([{ id: 1, in_code_tool_id: 'SearchTool' }]);
-    await send();
-    await send();
-    expect(calls.filter((c) => c.url.includes('/api/persona?'))).toHaveLength(1);
-  });
-
-  it('fails loudly when the persona has no search tool', async () => {
-    installWithPersona([{ id: 2, in_code_tool_id: 'ImageGenerationTool' }]);
-    await expect(send()).rejects.toThrow(/no search tool/);
   });
 });
 

@@ -170,10 +170,9 @@ test("sends the question to Onyx with the persona and tool pinned", async ({
   const session = sent.find((r) => r.url.includes("create-chat-session"));
   expect(JSON.parse(session.body).persona_id).toBe(12);
 
-  // Forced by default: the demo is about grounded answers, so retrieval is not
-  // something an embed has to remember to switch on.
+  // Onyx 5.2 rejects forced_tool_id with a 422, so no tool field is sent.
   const turn = sent.find((r) => r.url.includes("send-chat-message"));
-  expect(JSON.parse(turn.body).forced_tool_id).toBe(1);
+  expect(JSON.parse(turn.body).forced_tool_id).toBeUndefined();
 });
 
 test("a starter prompt from the embed asks its question", async ({ page }) => {
@@ -278,7 +277,6 @@ test.describe("against the real Onyx", () => {
     const search = new URLSearchParams({
       onyx: LIVE,
       persona: process.env.LIVE_PERSONA || "12",
-      tool: process.env.LIVE_TOOL || "1",
       open: "1",
       chatTitle: "Live check",
     });
@@ -346,22 +344,6 @@ test.describe("on a phone", () => {
     const box = await input.boundingBox();
     expect(box.y + box.height).toBeLessThanOrEqual(667);
   });
-});
-
-test("does not force a tool when the embed opts out", async ({ page }) => {
-  await stubOnyx(page);
-  const sent = [];
-  page.on("request", (r) => {
-    if (r.url().includes("send-chat-message")) sent.push(r.postData());
-  });
-
-  await page.goto(WIDGET({ tool: "none" }));
-  const input = page.locator("textarea").first();
-  await input.fill("How do I pay?");
-  await input.press("Enter");
-  await expect(page.getByText("Direct Debit")).toBeVisible({ timeout: 20000 });
-
-  expect(JSON.parse(sent[0]).forced_tool_id).toBeUndefined();
 });
 
 // A flex item's automatic minimum size is its content, so a message column
