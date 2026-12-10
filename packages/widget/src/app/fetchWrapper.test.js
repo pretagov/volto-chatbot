@@ -47,8 +47,8 @@ async function readAll(response) {
 describe('installFetchWrapper', () => {
   it('sends widget requests to Onyx rather than to the page origin', async () => {
     const calls = install();
-    await fetch('/_da/chat/create-chat-session', { method: 'POST', body: '{}' });
-    expect(calls[0].url).toBe(`${ONYX}/api/chat/create-chat-session`);
+    await fetch('/_da/chat/create-chat-message-feedback', { method: 'POST', body: '{}' });
+    expect(calls[0].url).toBe(`${ONYX}/api/chat/create-chat-message-feedback`);
   });
 
   it('maps the old send-message name onto the renamed endpoint', async () => {
@@ -82,18 +82,10 @@ describe('installFetchWrapper', () => {
 
   it('sends no credentials, because Onyx is called anonymously', async () => {
     const calls = install();
-    await fetch('/_da/chat/create-chat-session', { method: 'POST', body: '{}' });
+    await fetch('/_da/chat/send-message', { method: 'POST', body: '{"message":"hi"}' });
     const headers = new Headers(calls[0].init?.headers || {});
     expect(headers.get('Authorization')).toBeNull();
     expect(headers.get('Cookie')).toBeNull();
-  });
-
-  it('applies the persona when the session is created', async () => {
-    // The new SendMessageRequest carries no persona - the assistant is fixed by
-    // the chat session - so this is the only place it can be applied.
-    const calls = install({ personaId: '12' });
-    await fetch('/_da/chat/create-chat-session', { method: 'POST', body: '{}' });
-    expect(JSON.parse(calls[0].init.body).persona_id).toBe(12);
   });
 
   it('sends no tool field, which Onyx 5.2 and later reject with a 422', async () => {
@@ -163,7 +155,7 @@ describe('installFetchWrapper', () => {
 
   it('leaves a non-streaming response alone', async () => {
     const calls = install();
-    const response = await fetch('/_da/chat/create-chat-session', { method: 'POST', body: '{}' });
+    const response = await fetch('/_da/chat/create-chat-message-feedback', { method: 'POST', body: '{}' });
     expect(await response.text()).toBe('{}');
     expect(calls).toHaveLength(1);
   });
@@ -243,7 +235,107 @@ describe('waking a suspended server', () => {
 
   it('does not retry other requests', async () => {
     const calls = installWithResponses([503, 200]);
-    await fetch('/_da/chat/create-chat-session', { method: 'POST', body: '{}' });
+    await fetch('/_da/chat/create-chat-message-feedback', { method: 'POST', body: '{}' });
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('creating the session with the first message', () => {
+  // Onyx creates the session inside send-chat-message when it is given
+  // chat_session_info, and names it on the first line of the stream. The
+  // components still ask for a session first, so the wrapper answers that
+  // itself, and the visitor's first answer waits for one request, not two.
+  const SESSION = 'b2f1c6a0-0000-4000-8000-000000000001';
+
+  function installOnyx(options = {}) {
+    const calls = [];
+    globalThis.fetch = vi.fn(async (url, init) => {
+      calls.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+      if (!url.includes('send-chat-message')) return new Response('{}', { status: 200 });
+      return ndjsonResponse([
+        { chat_session_id: SESSION, incognito: false },
+        { placement: {}, obj: { type: 'message_delta', content: 'Hello' } },
+      ]);
+    });
+    uninstall = installFetchWrapper({ onyxBaseUrl: ONYX, ...options });
+    return calls;
+  }
+
+  async function createSession(body = { persona_id: 3, description: 'chat' }) {
+    const response = await fetch('/_da/chat/create-chat-session', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    expect(response.ok).toBe(true);
+    return (await response.json()).chat_session_id;
+  }
+
+  async function send(chatSessionId, message = 'hi') {
+    const response = await fetch('/_da/chat/send-message', {
+      method: 'POST',
+      body: JSON.stringify({ message, chat_session_id: chatSessionId, parent_message_id: null }),
+    });
+    return readAll(response);
+  }
+
+  it('answers create-chat-session without a request to Onyx', async () => {
+    const calls = installOnyx();
+    const id = await createSession();
+    expect(id).toEqual(expect.any(String));
+    expect(calls).toHaveLength(0);
+  });
+
+  it('creates the session with the first message, for the pinned persona', async () => {
+    // The new SendMessageRequest carries no persona - the assistant is fixed by
+    // the chat session - so the session is where the persona is applied.
+    const calls = installOnyx({ personaId: '12' });
+    await send(await createSession({ persona_id: 3, description: 'chat' }));
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`${ONYX}/api/chat/send-chat-message`);
+    expect(calls[0].body.chat_session_id).toBeUndefined();
+    expect(calls[0].body.chat_session_info).toEqual({ persona_id: 12, description: 'chat' });
+  });
+
+  it("keeps the components' persona when none is pinned", async () => {
+    const calls = installOnyx();
+    await send(await createSession({ persona_id: 3, description: 'chat' }));
+    expect(calls[0].body.chat_session_info).toEqual({ persona_id: 3, description: 'chat' });
+  });
+
+  it('continues in the session Onyx created', async () => {
+    const calls = installOnyx({ personaId: '12' });
+    const id = await createSession();
+    await send(id);
+    await send(id, 'and then?');
+    expect(calls[1].body.chat_session_id).toBe(SESSION);
+    expect(calls[1].body.chat_session_info).toBeUndefined();
+  });
+
+  it('does not pass the line naming the session to the components', async () => {
+    installOnyx();
+    const out = await send(await createSession());
+    expect(out.trim().split('\n').map((l) => JSON.parse(l))).toEqual([{ answer_piece: 'Hello' }]);
+  });
+
+  it('creates the session again if the first turn failed before Onyx named it', async () => {
+    const calls = [];
+    globalThis.fetch = vi.fn(async (url, init) => {
+      calls.push(JSON.parse(init.body));
+      return new Response('{"detail":"busy"}', { status: 503 });
+    });
+    uninstall = installFetchWrapper({ onyxBaseUrl: ONYX, personaId: '12' });
+    const id = await createSession();
+    await fetch('/_da/chat/send-message', { method: 'POST', body: JSON.stringify({ message: 'hi', chat_session_id: id }) });
+    await fetch('/_da/chat/send-message', { method: 'POST', body: JSON.stringify({ message: 'hi', chat_session_id: id }) });
+    expect(calls.map((c) => c.chat_session_info?.persona_id)).toEqual([12, 12]);
+  });
+
+  it('keeps two chats on one page apart', async () => {
+    const calls = installOnyx();
+    const first = await createSession({ persona_id: 3, description: 'one' });
+    const second = await createSession({ persona_id: 4, description: 'two' });
+    expect(second).not.toBe(first);
+    await send(second);
+    expect(calls[0].body.chat_session_info).toEqual({ persona_id: 4, description: 'two' });
   });
 });

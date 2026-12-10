@@ -176,7 +176,9 @@ export function translateRequest(body, onyxPath = '') {
 
 // A Web Streams TransformStream rather than a node one: this runs in the page,
 // piped off the fetch response body.
-export function createTranslateStream() {
+// onPacket sees every parsed packet before translation, including the ones the
+// components have no use for, such as the line naming a newly created session.
+export function createTranslateStream({ onPacket } = {}) {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   let buffer = '';
@@ -189,6 +191,7 @@ export function createTranslateStream() {
       // One bad line must not take the whole answer down.
       return;
     }
+    if (onPacket) onPacket(packet);
     for (const translated of translatePacket(packet)) {
       controller.enqueue(encoder.encode(`${JSON.stringify(translated)}\n`));
     }

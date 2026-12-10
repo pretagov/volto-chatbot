@@ -60,14 +60,12 @@ beforeEach(() => {
   globalThis.fetch = vi.fn(async (url, init) => {
     requests.push({ url: String(url), body: init?.body, method: init?.method ?? 'GET' });
 
-    if (String(url).includes('create-chat-session')) {
-      return new Response(JSON.stringify({ chat_session_id: 'session-1' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
     if (String(url).includes('send-chat-message')) {
-      return new Response(packetStream(streamPackets), { status: 200 });
+      // Onyx names the session on the first line when the turn created it.
+      const created = JSON.parse(init.body).chat_session_info
+        ? [{ chat_session_id: 'session-1', incognito: false }]
+        : [];
+      return new Response(packetStream([...created, ...streamPackets]), { status: 200 });
     }
     return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
@@ -179,19 +177,40 @@ describe('the widget, end to end', () => {
     );
   }, 20000);
 
-  it('creates a session before sending, and pins the persona to it', async () => {
+  it('creates the session with the first message, and pins the persona to it', async () => {
     renderWidget();
     await ask('hello');
 
     await waitFor(
       () => {
-        const session = requests.find((r) => r.url.includes('create-chat-session'));
-        expect(session).toBeTruthy();
-        expect(JSON.parse(session.body).persona_id).toBe(12);
+        const turn = requests.find((r) => r.url.includes('send-chat-message'));
+        expect(turn).toBeTruthy();
+        expect(JSON.parse(turn.body).chat_session_info.persona_id).toBe(12);
+        expect(JSON.parse(turn.body).chat_session_id).toBeUndefined();
       },
       { timeout: 15000 },
     );
+    expect(requests.some((r) => r.url.includes('create-chat-session'))).toBe(false);
   }, 20000);
+
+  it('asks a follow-up in the session Onyx created', async () => {
+    renderWidget();
+    await ask('hello');
+    await waitFor(() => expect(screen.getByText(/or by direct debit/)).toBeTruthy(), {
+      timeout: 15000,
+    });
+    await ask('and then?');
+
+    await waitFor(
+      () => {
+        const turns = requests.filter((r) => r.url.includes('send-chat-message'));
+        expect(turns).toHaveLength(2);
+        expect(JSON.parse(turns[1].body).chat_session_id).toBe('session-1');
+        expect(JSON.parse(turns[1].body).chat_session_info).toBeUndefined();
+      },
+      { timeout: 15000 },
+    );
+  }, 40000);
 
   it('sends no tool field on the turn, which Onyx would reject', async () => {
     renderWidget();

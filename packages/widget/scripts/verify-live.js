@@ -8,6 +8,9 @@
  * what we think it does - which matters, because a mock serving a dead contract
  * is exactly what hid the broken demo, twice.
  *
+ * All questions go to one chat, as a visitor's would: the first creates the
+ * session inside its turn, and the rest prove follow-ups reach that session.
+ *
  * It also counts how many turns searched. The widget cannot force a search, so
  * the persona's instructions must make it search; this is how to see they do.
  *
@@ -39,15 +42,16 @@ console.log(`\nverifying against ${ONYX_URL} as persona ${PERSONA}, no server\n`
 const health = await fetch('/_da/health');
 check('health reaches Onyx', health.ok, `status ${health.status}`);
 
+const sessionRes = await fetch('/_da/chat/create-chat-session', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({}),
+});
+const session = sessionRes.ok ? await sessionRes.json() : {};
+check('create-chat-session succeeds', sessionRes.ok, `status ${sessionRes.status}`);
+
 async function askOnce(question) {
   console.log(`\n  question: ${question}`);
-  const sessionRes = await fetch('/_da/chat/create-chat-session', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
-  });
-  const session = sessionRes.ok ? await sessionRes.json() : {};
-  check('create-chat-session succeeds', sessionRes.ok, `status ${sessionRes.status}`);
   if (!session.chat_session_id) return false;
 
   const answerRes = await fetch('/_da/chat/send-message', {

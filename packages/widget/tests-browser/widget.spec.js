@@ -74,18 +74,15 @@ const ANSWER =
 async function stubOnyx(page, answer = ANSWER) {
   await page.route(`${ONYX}/**`, async (route) => {
     const url = route.request().url();
-    if (url.includes("create-chat-session")) {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ chat_session_id: "session-1" }),
-      });
-    }
     if (url.includes("send-chat-message")) {
+      // Onyx names the session on the first line when the turn created it.
+      const created = JSON.parse(route.request().postData()).chat_session_info
+        ? JSON.stringify({ chat_session_id: "session-1", incognito: false }) + "\n"
+        : "";
       return route.fulfill({
         status: 200,
         contentType: "application/x-ndjson",
-        body: answer,
+        body: created + answer,
       });
     }
     return route.fulfill({
@@ -167,11 +164,12 @@ test("sends the question to Onyx with the persona and tool pinned", async ({
   await input.press("Enter");
   await expect(page.getByText("Direct Debit")).toBeVisible({ timeout: 20000 });
 
-  const session = sent.find((r) => r.url.includes("create-chat-session"));
-  expect(JSON.parse(session.body).persona_id).toBe(12);
+  // The session is created by the first message, not by a request of its own.
+  expect(sent.some((r) => r.url.includes("create-chat-session"))).toBe(false);
+  const turn = sent.find((r) => r.url.includes("send-chat-message"));
+  expect(JSON.parse(turn.body).chat_session_info.persona_id).toBe(12);
 
   // Onyx 5.2 rejects forced_tool_id with a 422, so no tool field is sent.
-  const turn = sent.find((r) => r.url.includes("send-chat-message"));
   expect(JSON.parse(turn.body).forced_tool_id).toBeUndefined();
 });
 

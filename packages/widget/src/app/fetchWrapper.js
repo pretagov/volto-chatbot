@@ -22,6 +22,20 @@ function needsTranslation(target) {
   return target.includes('send-chat-message');
 }
 
+// The components ask for a session before their first message. Onyx can create
+// the session inside that message instead, from chat_session_info, and names it
+// on the first line of the stream. So the wrapper answers create-chat-session
+// itself with a stand-in id, and the visitor's first answer waits for one
+// request instead of two.
+const STAND_IN_PREFIX = 'widget-session-';
+
+function jsonResponse(value) {
+  return new Response(JSON.stringify(value), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
 function reshapeBody(init, target) {
   if (!init?.body || typeof init.body !== 'string') return init?.body;
   // Only our own JSON bodies are reshaped; anything unparseable is passed on
@@ -80,6 +94,44 @@ export function installFetchWrapper({
   const rawFetch = globalThis.fetch;
   const originalFetch = rawFetch.bind(globalThis);
 
+  // Stand-in id -> the ChatSessionCreationRequest to send with its first message.
+  const sessionsToCreate = new Map();
+  // Stand-in id -> the id Onyx gave the session it created.
+  const createdSessions = new Map();
+  let standIns = 0;
+
+  function createStandInSession(body) {
+    const request = JSON.parse(body || '{}');
+    // The assistant is fixed when the session is created - the new
+    // SendMessageRequest carries no persona at all - so this is the only
+    // place the persona can be applied.
+    const personaIdToUse = personaId != null ? Number(personaId) : request.persona_id;
+    const info = {};
+    if (personaIdToUse !== undefined) info.persona_id = personaIdToUse;
+    if (request.description !== undefined) info.description = request.description;
+    standIns += 1;
+    const standIn = `${STAND_IN_PREFIX}${standIns}`;
+    sessionsToCreate.set(standIn, info);
+    return jsonResponse({ chat_session_id: standIn });
+  }
+
+  // Swaps a stand-in id for the real one, or, before Onyx has named the session,
+  // for the request that creates it. Returns the stand-in still waiting for its
+  // real id, so the stream can record it.
+  function resolveSession(message) {
+    const standIn = message.chat_session_id;
+    if (createdSessions.has(standIn)) {
+      message.chat_session_id = createdSessions.get(standIn);
+      return null;
+    }
+    if (!sessionsToCreate.has(standIn)) return null;
+    delete message.chat_session_id;
+    // Added after translateRequest, whose allowlist keeps the page from sending
+    // chat_session_info itself.
+    message.chat_session_info = sessionsToCreate.get(standIn);
+    return standIn;
+  }
+
   globalThis.fetch = async function wrappedFetch(input, init) {
     if (!isOnyxRequest(input)) return originalFetch(input, init);
 
@@ -90,11 +142,13 @@ export function installFetchWrapper({
 
     let body = reshapeBody(init, target);
 
-    // The assistant is fixed when the session is created — the new
-    // SendMessageRequest carries no persona at all — so this is the only place
-    // the persona can be applied.
-    if (target.includes('create-chat-session') && personaId != null) {
-      body = JSON.stringify({ ...JSON.parse(body || '{}'), persona_id: Number(personaId) });
+    if (target.includes('create-chat-session')) return createStandInSession(body);
+
+    let waitingStandIn = null;
+    if (needsTranslation(target) && body) {
+      const message = JSON.parse(body);
+      waitingStandIn = resolveSession(message);
+      body = JSON.stringify(message);
     }
 
     if (isWake(target)) {
@@ -111,7 +165,14 @@ export function installFetchWrapper({
     if (!needsTranslation(target) || !response.ok || !response.body) return response;
 
     // Piped rather than buffered, so tokens still render as they arrive.
-    return new Response(response.body.pipeThrough(createTranslateStream()), {
+    const onPacket = (packet) => {
+      if (waitingStandIn && packet.chat_session_id) {
+        createdSessions.set(waitingStandIn, packet.chat_session_id);
+        sessionsToCreate.delete(waitingStandIn);
+        waitingStandIn = null;
+      }
+    };
+    return new Response(response.body.pipeThrough(createTranslateStream({ onPacket })), {
       status: response.status,
       statusText: response.statusText,
       headers: response.headers,
