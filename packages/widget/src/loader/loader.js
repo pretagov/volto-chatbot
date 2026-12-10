@@ -38,10 +38,14 @@ const PANEL = { width: 400, height: 640 };
 // the one-column panel does not have.
 const SOURCES_COLUMN = 320;
 const EDGE = 20;
-// Below this the panel takes the whole screen. A floating card inset by 20px a
+// Below this the panel takes the whole width. A floating card inset by 20px a
 // side wastes scarce width on a phone and reads as a mistake rather than a
 // choice.
 const FULL_SCREEN_BELOW = 480;
+// On a phone the panel rises from the bottom and leaves the top of the page in
+// view, so it reads as a popup over the page rather than a new page.
+const PHONE_HEIGHT = 0.9;
+const PHONE_SHADOW = "0 -8px 32px rgba(0, 0, 0, 0.25)";
 
 function applySize(frame, size) {
   frame.style.width = `${size.width}px`;
@@ -56,18 +60,20 @@ function fitPanel(frame, position, extra = 0) {
 
   if (vw <= FULL_SCREEN_BELOW) {
     frame.style.position = "fixed";
-    frame.style.inset = "0";
+    frame.style.inset = "";
     frame.style.left = "0px";
     frame.style.right = "0px";
-    frame.style.top = "0px";
+    frame.style.top = "";
     frame.style.bottom = "0px";
-    applySize(frame, { width: vw, height: vh });
+    frame.style.boxShadow = PHONE_SHADOW;
+    applySize(frame, { width: vw, height: Math.round(vh * PHONE_HEIGHT) });
     return;
   }
 
   // Never larger than the space available, so a short or narrow window still
   // gets a whole panel rather than a cropped one.
   frame.style.inset = "";
+  frame.style.boxShadow = "";
   applyPosition(frame, position);
   applySize(frame, {
     width: Math.min(PANEL.width + extra, vw - EDGE * 2),

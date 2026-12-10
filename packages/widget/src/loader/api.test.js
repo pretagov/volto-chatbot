@@ -166,6 +166,15 @@ describe("small screens", () => {
     expect(parseInt(frame().style.height, 10)).toBeLessThanOrEqual(667);
   });
 
+  it("leaves the top of the page in view on a phone, so it reads as a popup", () => {
+    setViewport(375, 800);
+    const chat = createChatApi(scriptTag());
+    chat.open();
+    expect(frame().style.height).toBe("720px");
+    expect(frame().style.bottom).toBe("0px");
+    expect(frame().style.top).toBe("");
+  });
+
   it("goes edge to edge on a phone rather than floating a card", () => {
     // A 20px margin on every side wastes scarce width and looks like a mistake
     // at phone sizes; full-bleed is what a chat panel does there.
