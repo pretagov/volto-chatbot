@@ -473,3 +473,40 @@ test("tells Onyx which page of the host site the visitor is reading", async ({
   expect(sent[1].additional_context).toContain(`${HOST}/bins`);
   expect(sent[1].additional_context).toContain("Bins");
 });
+
+test("the composer and answer buttons are styled, not browser defaults", async ({
+  page,
+}) => {
+  // The bundle has no Semantic UI stylesheet, so a textarea or button the
+  // shell does not style gets the browser's monospace font and outset border.
+  await page.setViewportSize({ width: 412, height: 900 });
+  await stubOnyx(page);
+  await page.goto(WIDGET());
+  const input = page.locator('textarea[placeholder="Ask me anything…"]');
+  await input.fill("How do I pay?");
+  await input.press("Enter");
+  await expect(page.getByText("Direct Debit")).toBeVisible({ timeout: 20000 });
+  const followUp = page.locator('textarea[placeholder="Ask follow-up..."]');
+  await followUp.focus();
+
+  const styles = await page.evaluate(() => {
+    const textarea = document.querySelector("textarea");
+    const panel = document.querySelector(".chat-panel").getBoundingClientRect();
+    const box = document.querySelector(".textarea-wrapper").getBoundingClientRect();
+    const buttons = [...document.querySelectorAll(".chat-window button")];
+    return {
+      textareaFont: getComputedStyle(textarea).fontFamily,
+      bodyFont: getComputedStyle(document.body).fontFamily,
+      textareaOutline: getComputedStyle(textarea).outlineStyle,
+      boxInsidePanel: box.right <= panel.right && box.left >= panel.left,
+      outsetButtons: buttons
+        .filter((b) => getComputedStyle(b).borderStyle.includes("outset"))
+        .map((b) => b.className || b.getAttribute("aria-label")),
+    };
+  });
+  expect(styles.textareaFont).toBe(styles.bodyFont);
+  // The focus ring is on the box around it, not a second one inside.
+  expect(styles.textareaOutline).toBe("none");
+  expect(styles.boxInsidePanel).toBe(true);
+  expect(styles.outsetButtons).toEqual([]);
+});

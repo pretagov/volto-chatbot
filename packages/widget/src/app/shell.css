@@ -371,6 +371,66 @@ body {
   color: #555;
 }
 
+/* The composer and the buttons under an answer.
+ *
+ * The add-on leaves their look to Semantic UI's stylesheet, which this bundle
+ * does not ship. Without it a textarea falls back to the browser's monospace
+ * font and its own focus ring, and a button to a grey outset box. The
+ * composer's padding also pushed it past the panel's right edge. */
+.chat-panel .chat-form .textarea-wrapper {
+  box-sizing: border-box;
+  gap: 0.5em;
+  border-color: var(--chat-border);
+  border-radius: var(--chat-radius);
+  background: var(--chat-surface);
+}
+
+.chat-panel .chat-form .textarea-wrapper textarea {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  line-height: 1.45;
+  outline: none;
+}
+
+.chat-panel .chat-form .ui.button.submit-btn {
+  flex: none;
+  display: inline-flex;
+  margin: 0;
+  border: none;
+  cursor: pointer;
+}
+
+.chat-panel .chat-form .ui.button.submit-btn svg {
+  color: var(--chat-accent);
+}
+
+.chat-panel .chat-window .ui.basic.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 0.25em 0 0;
+  padding: 0.35em;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: #5f6b7a;
+  font: inherit;
+  cursor: pointer;
+}
+
+.chat-panel .chat-window .ui.basic.button:hover {
+  border-color: var(--chat-border);
+  background: #f4f6f8;
+  color: var(--chat-text);
+}
+
+.chat-panel .chat-window .ui.basic.button:focus-visible {
+  outline: 2px solid var(--chat-focus);
+  outline-offset: 1px;
+}
+
 /* Keyboard focus.
  *
  * The add-on rings its own controls (sources, citations, thinking box) but not
