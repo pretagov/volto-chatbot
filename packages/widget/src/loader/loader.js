@@ -167,6 +167,36 @@ function frameFor(script, url, position, layout, target = null) {
 }
 
 /**
+ * Tells the widget which page the visitor is reading, so a question about "this
+ * page" can be answered: the iframe cannot read the host page itself. Sent only
+ * to the widget's origin, once the widget has loaded and again whenever the
+ * page changes.
+ */
+export function sharePage(frame, widgetOrigin, intervalMs = 1000) {
+  let shared = null;
+  let timer = null;
+  function share() {
+    if (!frame.isConnected) {
+      clearInterval(timer);
+      return;
+    }
+    const page = { url: window.location.href, title: document.title };
+    const key = `${page.url}\n${page.title}`;
+    if (key === shared || !frame.contentWindow) return;
+    shared = key;
+    frame.contentWindow.postMessage({ type: "chat:page", ...page }, widgetOrigin);
+  }
+  frame.addEventListener("load", () => {
+    // A message sent before the widget loaded was lost.
+    shared = null;
+    share();
+  });
+  // A single-page site moves with pushState, which fires no event, so the
+  // loader looks for a change.
+  timer = setInterval(share, intervalMs);
+}
+
+/**
  * Builds the control surface a host page drives from its own buttons or links.
  *
  * The iframe is created on the first open rather than at page load, so a page
@@ -205,6 +235,7 @@ export function createChatApi(script) {
       currentUrl = url;
       currentTarget = target;
       frame = frameFor(script, url, position, layout, target);
+      sharePage(frame, widgetOrigin);
       // A hosted panel is placed and sized by the page's own stylesheet; the
       // loader's fixed geometry would ignore the element it was put in.
       if (!target && layout !== "sidebar") fitPanel(frame, position);
@@ -285,6 +316,7 @@ export function boot(script = document.currentScript) {
     script.getAttribute("data-layout") === "sidebar" ? "sidebar" : "panel";
 
   const frame = frameFor(script, buildWidgetUrl(script), position, layout);
+  sharePage(frame, widgetOrigin);
   applySize(frame, LAUNCHER);
 
   let extraWidth = 0;

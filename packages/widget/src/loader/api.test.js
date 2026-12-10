@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createChatApi, install, WIDGET_ORIGIN_ATTR } from "./loader.js";
 
 const ORIGIN = "https://chat.example";
@@ -289,5 +289,15 @@ describe("a caller-supplied container", () => {
     expect(
       document.querySelectorAll(`iframe[${WIDGET_ORIGIN_ATTR}]`).length,
     ).toBe(1);
+  });
+});
+
+describe("the page the visitor is reading", () => {
+  it("is shared with a chat the host page opens", () => {
+    const chat = createChatApi(scriptTag());
+    chat.open();
+    const post = vi.spyOn(frame().contentWindow, "postMessage");
+    frame().dispatchEvent(new Event("load"));
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "chat:page" }), ORIGIN);
   });
 });

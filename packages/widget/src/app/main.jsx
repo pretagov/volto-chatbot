@@ -4,6 +4,7 @@ import { ConfigProvider } from './ConfigProvider.jsx';
 import { App } from './App.jsx';
 import { readEmbedConfig } from './embedConfig.js';
 import { installFetchWrapper } from './fetchWrapper.js';
+import { installPageContext } from './pageContext.js';
 import { installStorageGuard } from './storageGuard.js';
 
 // The add-on styles the conversation; this styles the shell around it. Imported
@@ -19,9 +20,11 @@ const config = readEmbedConfig();
 // Both guards must be installed before any reused component runs: they issue
 // bare fetch() calls and touch localStorage directly, and neither file may be
 // edited.
+const page = installPageContext();
 installFetchWrapper({
   onyxBaseUrl: config.onyxBaseUrl,
   personaId: config.personaId,
+  currentPage: page.current,
 });
 installStorageGuard();
 

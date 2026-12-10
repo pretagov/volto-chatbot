@@ -1,5 +1,6 @@
 import { resolveOnyxPath, pathOf, PROXY_PREFIX } from '../onyx/paths.js';
 import { translateRequest, createTranslateStream } from '../onyx/protocol.js';
+import { describePage } from './pageContext.js';
 
 // Points the reused components at Onyx and reshapes the traffic on the way.
 //
@@ -86,6 +87,8 @@ export function installFetchWrapper({
   onyxBaseUrl,
   personaId,
   wakeRetryDelayMs = 2000,
+  // The page of the host site the visitor is reading, or null (pageContext.js).
+  currentPage = () => null,
 }) {
   if (!onyxBaseUrl) throw new Error('installFetchWrapper needs an onyxBaseUrl');
 
@@ -148,6 +151,10 @@ export function installFetchWrapper({
     if (needsTranslation(target) && body) {
       const message = JSON.parse(body);
       waitingStandIn = resolveSession(message);
+      // Added after translateRequest, whose allowlist drops any page context
+      // in the body: it comes from the host page, not from the components.
+      const page = currentPage();
+      if (page) message.additional_context = describePage(page);
       body = JSON.stringify(message);
     }
 

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 
 // The check that jsdom cannot make.
@@ -417,4 +418,58 @@ test("keeps a rendered answer inside a narrow screen", async ({ page }) => {
       .map((el) => el.textContent.slice(0, 40)),
   );
   expect(clipped).toEqual([]);
+});
+
+test("tells Onyx which page of the host site the visitor is reading", async ({
+  page,
+}) => {
+  // The loader runs on the host page and the widget in an iframe from another
+  // origin, which only a real browser reproduces. Both are served by routes:
+  // Chrome blocks a public page from loading a script from loopback.
+  const HOST = "http://host.test";
+  const WIDGET_HOST = "http://widget.test";
+  const dist = fileURLToPath(new URL("../dist", import.meta.url));
+  await page.route(`${WIDGET_HOST}/**`, (route) =>
+    route.fulfill({ path: `${dist}${new URL(route.request().url()).pathname}` }),
+  );
+  await page.route(`${HOST}/**`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: `<!doctype html><html><head><title>Council tax</title></head><body>
+        <script src="${WIDGET_HOST}/loader.js" data-auto="false"
+                data-onyx="${ONYX}" data-persona="12"></script>
+        <button onclick="PretagovChat.open()">Ask</button></body></html>`,
+    }),
+  );
+  await stubOnyx(page);
+  const sent = [];
+  page.on("request", (request) => {
+    if (request.url().includes("send-chat-message"))
+      sent.push(JSON.parse(request.postData()));
+  });
+
+  await page.goto(`${HOST}/council-tax`);
+  await page.getByRole("button", { name: "Ask" }).click();
+  const chat = page.frameLocator("iframe[data-pretagov-chat]");
+  const input = chat.locator('textarea[placeholder="Ask me anything…"]');
+  await input.fill("What is this page about?");
+  await input.press("Enter");
+  await expect(chat.getByText("Direct Debit")).toBeVisible({ timeout: 20000 });
+  expect(sent[0].additional_context).toContain(`${HOST}/council-tax`);
+  expect(sent[0].additional_context).toContain("Council tax");
+
+  // A single-page site moves without reloading, so the chat stays open.
+  await page.evaluate(() => {
+    window.history.pushState({}, "", "/bins");
+    document.title = "Bins";
+  });
+  // The loader looks for a change once a second.
+  await page.waitForTimeout(1500);
+  const followUp = chat.locator('textarea[placeholder="Ask follow-up..."]');
+  await followUp.fill("And this one?");
+  await followUp.press("Enter");
+  await expect.poll(() => sent.length, { timeout: 20000 }).toBe(2);
+  expect(sent[1].additional_context).toContain(`${HOST}/bins`);
+  expect(sent[1].additional_context).toContain("Bins");
 });

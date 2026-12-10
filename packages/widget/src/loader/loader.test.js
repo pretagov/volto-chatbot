@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { boot, WIDGET_ORIGIN_ATTR } from './loader.js';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { boot, sharePage, WIDGET_ORIGIN_ATTR } from './loader.js';
 
 const ORIGIN = 'https://chat.example';
 
@@ -162,5 +162,63 @@ describe('serving from a subdirectory', () => {
     const url = new URL(document.querySelector('iframe').src);
     expect(url.pathname).toBe('/chat/widget.html');
     expect(url.searchParams.get('persona')).toBe('12');
+  });
+});
+
+describe('sharePage', () => {
+  // The widget can tell Onyx which page the visitor is reading, so a question
+  // about "this page" can be answered. The iframe cannot read the host page,
+  // so the loader tells it.
+  function frameWithSpy() {
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const post = vi.spyOn(frame.contentWindow, 'postMessage');
+    return { frame, post };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('tells the widget the page once it has loaded, and only the widget origin', () => {
+    const { frame, post } = frameWithSpy();
+    document.title = 'Home';
+    sharePage(frame, ORIGIN);
+    frame.dispatchEvent(new Event('load'));
+    expect(post).toHaveBeenCalledWith(
+      { type: 'chat:page', url: window.location.href, title: 'Home' },
+      ORIGIN,
+    );
+  });
+
+  it('tells it again when the visitor moves to another page of a single-page site', () => {
+    vi.useFakeTimers();
+    const { frame, post } = frameWithSpy();
+    sharePage(frame, ORIGIN);
+    frame.dispatchEvent(new Event('load'));
+    window.history.pushState({}, '', '/services');
+    vi.advanceTimersByTime(1000);
+    expect(post).toHaveBeenLastCalledWith(
+      expect.objectContaining({ url: `${window.location.origin}/services` }),
+      ORIGIN,
+    );
+  });
+
+  it('does not repeat itself while the page stays the same', () => {
+    vi.useFakeTimers();
+    const { frame, post } = frameWithSpy();
+    sharePage(frame, ORIGIN);
+    frame.dispatchEvent(new Event('load'));
+    vi.advanceTimersByTime(5000);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('is wired into the floating chat', () => {
+    boot(addScriptTag());
+    const frame = document.querySelector('iframe');
+    const post = vi.spyOn(frame.contentWindow, 'postMessage');
+    frame.dispatchEvent(new Event('load'));
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: 'chat:page' }), ORIGIN);
   });
 });
