@@ -313,6 +313,18 @@ describe('the widget, end to end', () => {
     expect(screen.queryByText(/cannot read properties/i)).toBeNull();
   }, 20000);
 
+  it("shows Onyx's reason when it refuses the turn", async () => {
+    streamPackets = [{ error: 'Rate limit exceeded for this persona', error_code: 'RATE_LIMIT' }];
+    renderWidget();
+    await ask('How do I pay?');
+
+    await waitFor(
+      () => expect(screen.getByText(/Rate limit exceeded for this persona/)).toBeTruthy(),
+      { timeout: 15000 },
+    );
+    expect(screen.queryByText(/no answer was received/i)).toBeNull();
+  }, 20000);
+
   it('keeps a space that arrives as a delta of its own', async () => {
     // Onyx 5.1 splits the stream at arbitrary points, so a space between two
     // words can be the whole of a delta. Dropping it ran the words together.

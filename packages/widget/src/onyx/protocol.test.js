@@ -98,6 +98,16 @@ describe('translatePacket', () => {
     ]);
   });
 
+  it('translates an error Onyx sends as a line of its own', () => {
+    // A turn Onyx refuses, such as a follow-up to the wrong message, comes as
+    // a bare StreamingError with no obj. Dropping it left only "No answer was
+    // received", which hid the reason.
+    const line = { error: 'The new message sent is not on the latest mainline of messages', error_code: 'VALIDATION_ERROR' };
+    expect(translatePacket(line)).toEqual([
+      { error: 'The new message sent is not on the latest mainline of messages' },
+    ]);
+  });
+
   it('drops packet types the current UI cannot render', () => {
     // Deep research, python and bash tools have no equivalent in the old shape,
     // and inventing a rendering for them is out of scope.

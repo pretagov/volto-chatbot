@@ -57,6 +57,12 @@ function progressText(data) {
 }
 
 export function translatePacket(packet) {
+  // A turn Onyx refuses or fails comes as a bare StreamingError line, not a
+  // Packet, so it has no obj.
+  if (packet && packet.obj === undefined && typeof packet.error === 'string') {
+    return [{ error: packet.error }];
+  }
+
   const obj = packet?.obj;
   if (!obj || typeof obj !== 'object' || !obj.type) return [];
 
