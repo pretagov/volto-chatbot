@@ -182,6 +182,14 @@ export function createTranslateStream({ onPacket } = {}) {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   let buffer = '';
+  // Onyx names the user message and the answer on a line of their own at the
+  // start of the turn. The components read ids only from a final packet with
+  // message_id and parent_message, as the old protocol sent last; without it
+  // they reply to a temporary id, and Onyx rejects every follow-up.
+  let messageIds = null;
+  // A turn that produced nothing still names its ids. Sending them alone would
+  // build an empty answer and hide the components' "no answer" error.
+  let translatedAny = false;
 
   function emit(controller, line) {
     let packet;
@@ -192,7 +200,14 @@ export function createTranslateStream({ onPacket } = {}) {
       return;
     }
     if (onPacket) onPacket(packet);
+    if (packet.reserved_assistant_message_id !== undefined) {
+      messageIds = {
+        message_id: packet.reserved_assistant_message_id,
+        parent_message: packet.user_message_id,
+      };
+    }
     for (const translated of translatePacket(packet)) {
+      translatedAny = true;
       controller.enqueue(encoder.encode(`${JSON.stringify(translated)}\n`));
     }
   }
@@ -216,6 +231,7 @@ export function createTranslateStream({ onPacket } = {}) {
     flush(controller) {
       // Truncated final line yields nothing useful, which emit already tolerates.
       if (buffer.trim()) emit(controller, buffer);
+      if (messageIds && translatedAny) controller.enqueue(encoder.encode(`${JSON.stringify(messageIds)}\n`));
     },
   });
 }

@@ -250,6 +250,21 @@ describe('createTranslateStream', () => {
     expect(JSON.parse(output.trim())).toEqual({ answer_piece: 'split' });
   });
 
+  it('ends with the ids of the message pair, which the components reply to', async () => {
+    // Onyx names the user message and the answer on a line of their own at the
+    // start. The components only read ids from a final packet with message_id
+    // and parent_message; without it they reply to a temporary id, and Onyx
+    // rejects every follow-up as "not on the latest mainline of messages".
+    const input =
+      JSON.stringify({ user_message_id: 10, reserved_assistant_message_id: 11 }) +
+      '\n' +
+      JSON.stringify(wrap({ type: 'message_delta', content: 'a' })) +
+      '\n';
+    const output = await run([input]);
+    const lines = output.trim().split('\n').map((l) => JSON.parse(l));
+    expect(lines).toEqual([{ answer_piece: 'a' }, { message_id: 11, parent_message: 10 }]);
+  });
+
   it('skips a malformed line rather than killing the stream', async () => {
     const good = JSON.stringify(wrap({ type: 'message_delta', content: 'ok' })) + '\n';
     const output = await run(['not json at all\n', good]);

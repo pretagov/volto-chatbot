@@ -40,6 +40,7 @@ function packetStream(packets) {
 }
 
 let requests;
+let turnCount;
 let uninstall;
 // What the stubbed Onyx streams for the next turn. A test that needs a
 // different answer sets this rather than replacing globalThis.fetch, which the
@@ -56,16 +57,20 @@ const PLAIN_ANSWER = [
 
 beforeEach(() => {
   requests = [];
+  turnCount = 0;
   streamPackets = PLAIN_ANSWER;
   globalThis.fetch = vi.fn(async (url, init) => {
     requests.push({ url: String(url), body: init?.body, method: init?.method ?? 'GET' });
 
     if (String(url).includes('send-chat-message')) {
-      // Onyx names the session on the first line when the turn created it.
+      // Onyx names the session on the first line when the turn created it, then
+      // the ids of the message pair.
       const created = JSON.parse(init.body).chat_session_info
         ? [{ chat_session_id: 'session-1', incognito: false }]
         : [];
-      return new Response(packetStream([...created, ...streamPackets]), { status: 200 });
+      turnCount += 1;
+      const ids = { user_message_id: turnCount * 100 + 1, reserved_assistant_message_id: turnCount * 100 + 2 };
+      return new Response(packetStream([...created, ids, ...streamPackets]), { status: 200 });
     }
     return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
@@ -207,6 +212,8 @@ describe('the widget, end to end', () => {
         expect(turns).toHaveLength(2);
         expect(JSON.parse(turns[1].body).chat_session_id).toBe('session-1');
         expect(JSON.parse(turns[1].body).chat_session_info).toBeUndefined();
+        // A reply to the first answer, not to a temporary id Onyx rejects.
+        expect(JSON.parse(turns[1].body).parent_message_id).toBe(102);
       },
       { timeout: 15000 },
     );
